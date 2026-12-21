@@ -82,7 +82,7 @@ h3{margin:14px 0 4px;font-size:15px;color:#374151}
 </head>
 <body>
 <header>
-  <h1 id="title">名片本 v9</h1>
+  <h1 id="title">名片本 v10</h1>
   <button id="btnBackup">備份／設定</button>
 </header>
 <main>
@@ -211,7 +211,7 @@ $('list').onclick = e => { const c = e.target.closest('.card'); if (c) openEdit(
 /* ================= 編輯 ================= */
 function show(v) {
   $('vList').classList.toggle('hide', v !== 'list'); $('vEdit').classList.toggle('hide', v !== 'edit');
-  $('fab').classList.toggle('hide', v !== 'list'); $('title').textContent = v === 'list' ? '名片本 v9' : (isNew ? '新名片' : '名片資料'); scrollTo(0, 0);
+  $('fab').classList.toggle('hide', v !== 'list'); $('title').textContent = v === 'list' ? '名片本 v10' : (isNew ? '新名片' : '名片資料'); scrollTo(0, 0);
 }
 function openEdit(c) {
   isNew = !c;
@@ -528,7 +528,8 @@ function parse(text) {
 
   lines.forEach((l, i) => {
     const t = l.replace(/\s/g, ''); let m;
-    if ((m = t.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/))) { if (!o.email) o.email = m[0]; else extra.push('Email ' + m[0]); used.add(i); return; }
+    if ((m = t.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/))) { const a = m[0].toLowerCase(), b = (o.email || '').toLowerCase();   // 正反面重複印的同一個 Email 不算「另一個」
+      if (!o.email) o.email = m[0]; else if (!(a.includes(b) || b.includes(a))) extra.push('Email ' + m[0]); used.add(i); return; }
     if ((m = t.match(/(?:https?:\/\/|www\.)\S+/i))) { set('url', m[0]); used.add(i); return; }
     if ((m = l.match(/\bline(?:\s*id)?\s*[:：]\s*(@?[\w.-]{3,})/i) || l.match(/\bline\s*id\s+(@?[\w.-]{3,})/i) || l.match(/賴\s*[:：]?\s*(@?[\w.-]{3,})/))) { set('line', m[1]); used.add(i); return; }
     if ((m = l.match(/(?:we\s?chat|微信)(?:\s*id)?\s*[:：]?\s*([\w-]{3,})/i))) { set('wechat', m[1]); used.add(i); return; }
