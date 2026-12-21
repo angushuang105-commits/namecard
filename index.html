@@ -82,7 +82,7 @@ h3{margin:14px 0 4px;font-size:15px;color:#374151}
 </head>
 <body>
 <header>
-  <h1 id="title">名片本 v7</h1>
+  <h1 id="title">名片本 v9</h1>
   <button id="btnBackup">備份／設定</button>
 </header>
 <main>
@@ -211,7 +211,7 @@ $('list').onclick = e => { const c = e.target.closest('.card'); if (c) openEdit(
 /* ================= 編輯 ================= */
 function show(v) {
   $('vList').classList.toggle('hide', v !== 'list'); $('vEdit').classList.toggle('hide', v !== 'edit');
-  $('fab').classList.toggle('hide', v !== 'list'); $('title').textContent = v === 'list' ? '名片本 v7' : (isNew ? '新名片' : '名片資料'); scrollTo(0, 0);
+  $('fab').classList.toggle('hide', v !== 'list'); $('title').textContent = v === 'list' ? '名片本 v9' : (isNew ? '新名片' : '名片資料'); scrollTo(0, 0);
 }
 function openEdit(c) {
   isNew = !c;
@@ -522,7 +522,7 @@ function splitScript(l) {          // 同一行中英混合時分開
 }
 function parse(text) {
   const lines = text.normalize('NFKC').split('\n').map(l => l.trim()).filter(l => l.length > 1);
-  const o = {}, extra = [], used = new Set(); const addrParts = [];
+  const o = {}, extra = [], used = new Set(); const addrParts = [], addrEnParts = [];
   const set = (k, v) => { if (v && !o[k]) o[k] = v; };
   const numRe = /(\+?\d[\d\s().\-]{6,}\d)(?:\s*(?:#|ext\.?|x|分機)\s*(\d{1,6}))?/gi;
 
@@ -533,29 +533,34 @@ function parse(text) {
     if ((m = l.match(/\bline(?:\s*id)?\s*[:：]\s*(@?[\w.-]{3,})/i) || l.match(/\bline\s*id\s+(@?[\w.-]{3,})/i) || l.match(/賴\s*[:：]?\s*(@?[\w.-]{3,})/))) { set('line', m[1]); used.add(i); return; }
     if ((m = l.match(/(?:we\s?chat|微信)(?:\s*id)?\s*[:：]?\s*([\w-]{3,})/i))) { set('wechat', m[1]); used.add(i); return; }
     if ((m = l.match(/(?:統一?編號|統編|VAT\s*(?:No\.?)?|Tax\s*ID)\D{0,4}(\d{8})/i))) { set('taxId', m[1]); used.add(i); return; }
+    if (/^[㐀-鿿]{2,4}\s*[:：]?\s*\d{8}$/.test(t) && !/電話|傳真|手機|行動|號碼/.test(t)) { set('taxId', t.match(/\d{8}$/)[0]); used.add(i); return; }   // 「統編」常被讀成別的字
     if (/經紀字第|營字第|字第\s*\d+\s*號|(?:經紀人|營業員)[^\n]{0,12}\d{4,}/.test(l)) { set('license', l); used.add(i); return; }
     let hit = false, mm; numRe.lastIndex = 0;
     while ((mm = numRe.exec(l))) {
       const digits = mm[1].replace(/\D/g, ''); if (digits.length < 8 || digits.length > 13) continue;
       if (/[縣市區路街段巷弄號樓]/.test(l) && !/(tel|電話|手機|fax|傳真|mobile|cell)/i.test(l)) continue;
-      const ctx = l.slice(Math.max(0, mm.index - 10), mm.index), num = mm[1].trim().replace(/\s+/g, ' ');
+      const ctx = l.slice(Math.max(0, mm.index - 10), mm.index), num = mm[1].trim().replace(/\s+/g, ' ').replace(/^\+?886[-\s.]?/, '0');   // +886-2-… → 02-…
+      if (/^\d{8}$/.test(num) && !/(fax|傳真|tel|電話|mobile|手機|行動|cell|phone|\b[FTMP])\s*[:：.]?\s*$/i.test(ctx)) { set('taxId', num); hit = true; continue; }   // 沒有電話標籤的 8 位純數字 = 統編
       let type;
       if (/(fax|傳真|\bF)\s*[:：.]?\s*$/i.test(ctx)) type = 'fax';
       else if (/(mobile|cell|手機|行動|\bM\.?\s*P|\bM)\s*[:：.]?\s*$/i.test(ctx)) type = 'mobile';
       else if (/(tel|電話|phone|office|\bT|\bP)\s*[:：.]?\s*$/i.test(ctx)) type = 'tel';
       else type = /^(?:\+?886[-\s]?)?0?9\d{2}[-\s]?\d{3}[-\s]?\d{3}$/.test(num) ? 'mobile' : 'tel';
+      const nd = s => (s || '').replace(/\D/g, '');          // 正反面重複的號碼（例如 886-935… 與 0935…）只留一份
+      if (['mobile', 'tel', 'fax'].some(k => o[k] && nd(o[k]) === nd(num))) { hit = true; continue; }
       if (!o[type]) { o[type] = num; if (type === 'tel' && mm[2]) o.ext = mm[2]; } else extra.push((type === 'fax' ? '傳真 ' : type === 'mobile' ? '手機 ' : '電話 ') + num);
       hit = true;
     }
     if (hit) { used.add(i); return; }
     if (ADDR_ZH.test(l) && CJK.test(l) && !KW_ORG_ZH.test(l)) { if (addrParts.length < 3) addrParts.push((splitScript(l).zh || l).replace(/^\d{3,6}\s*/, "")); used.add(i); return; }
-    if (!CJK.test(l) && ADDR_EN.test(l) && /\d/.test(l)) { set('addrEn', l); used.add(i); return; }
+    if (!CJK.test(l) && !KW_ORG_EN.test(l) && (ADDR_EN.test(l) || /\b(No\.|Dist\.?|District|City|County)\b/i.test(l)) && (/\d/.test(l) || addrEnParts.length)) {
+      if (addrEnParts.length < 4) addrEnParts.push(l); used.add(i); return; }   // 英文地址常分成 2～3 行
   });
 
   const each = fn => lines.forEach((l, i) => { if (!used.has(i) && fn(l, splitScript(l))) used.add(i); });
   each((l, p) => {                                   // 公司
     if (!(KW_ORG_ZH.test(l) || KW_ORG_EN.test(l)) || KW_TITLE_ZH.test(l)) return false;
-    if (p.zh) { set('org', p.zh); set('orgEn', p.en); } else set('org', p.en);
+    if (p.zh) { set('org', p.zh); set('orgEn', p.en); } else if (o.org && CJK.test(o.org)) set('orgEn', p.en); else set('org', p.en);
     return true; });
   each((l, p) => {                                   // 職稱
     const zhHit = p.zh && KW_TITLE_ZH.test(p.zh), enHit = p.en && KW_TITLE_EN.test(p.en);
@@ -569,7 +574,17 @@ function parse(text) {
     if (/^[㐀-鿿]{2,4}$/.test(z) && !o.nameZh) { o.nameZh = z; ok = true; }
     if (p.en && NAME_EN.test(p.en) && !KW_ORG_EN.test(p.en) && !KW_TITLE_EN.test(p.en) && !o.nameEn) { o.nameEn = p.en; ok = true; }
     return ok; });
+  if (!o.nameEn && o.email) {                        // 名片只印一個英文字（例如 James）：用 Email 來「確認」，不拿 Email 當來源
+    const toks = o.email.split('@')[0].toLowerCase().split(/[._-]+/).filter(x => x.length >= 3);
+    each((l, p) => { const e = p.en; if (!e || p.zh) return false;
+      if (/^[A-Z][a-z]{2,11}$/.test(e) && toks.includes(e.toLowerCase())) { o.nameEn = e; return true; } return false; });
+  }
+  if (!o.nameEn) each((l, p) => {                    // 找不到標準格式時，放寬：任何只含英文字母的 2～4 個字
+    const e = p.en; if (!e || p.zh) return false;
+    if (/^[A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){1,3}$/.test(e) && e.replace(/[^A-Za-z]/g, '').length >= 5 && !KW_ORG_EN.test(e) && !KW_TITLE_EN.test(e) && !ADDR_EN.test(e)) { o.nameEn = e; return true; }
+    return false; });
   if (addrParts.length) o.addr = addrParts.join("");
+  if (addrEnParts.length) o.addrEn = addrEnParts.join(" ");
   if (extra.length) o.note = extra.join("\n");
   return o;
 }
