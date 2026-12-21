@@ -82,7 +82,7 @@ h3{margin:14px 0 4px;font-size:15px;color:#374151}
 </head>
 <body>
 <header>
-  <h1 id="title">名片本 v12</h1>
+  <h1 id="title">名片本 v13</h1>
   <button id="btnBackup">備份／設定</button>
 </header>
 <main>
@@ -211,7 +211,7 @@ $('list').onclick = e => { const c = e.target.closest('.card'); if (c) openEdit(
 /* ================= 編輯 ================= */
 function show(v) {
   $('vList').classList.toggle('hide', v !== 'list'); $('vEdit').classList.toggle('hide', v !== 'edit');
-  $('fab').classList.toggle('hide', v !== 'list'); $('title').textContent = v === 'list' ? '名片本 v12' : (isNew ? '新名片' : '名片資料'); scrollTo(0, 0);
+  $('fab').classList.toggle('hide', v !== 'list'); $('title').textContent = v === 'list' ? '名片本 v13' : (isNew ? '新名片' : '名片資料'); scrollTo(0, 0);
 }
 function openEdit(c) {
   isNew = !c;
@@ -370,8 +370,12 @@ async function addImage(slot, canvas) {
   await ocrQueue;
 }
 function autofill(overwrite) {
-  const o = parse($('raw').value);
-  Object.keys(o).forEach(k => { const el = $('f_' + k); if (el && o[k] && (overwrite || !el.value)) el.value = o[k]; });
+  // 每次都用「正反面全部文字」重新解析。只更新：空白欄位、或上一次是程式自動填的（你沒動過）的欄位；你手改過的不會被蓋掉。
+  const o = parse($('raw').value), auto = editing._auto || (editing._auto = {});
+  Object.keys(o).forEach(k => { const el = $('f_' + k); if (!el || !o[k]) return;
+    if (overwrite || !el.value || el.value === auto[k]) { el.value = o[k]; auto[k] = o[k]; } });
+  Object.keys(auto).forEach(k => { const el = $('f_' + k);               // 重新解析後不再有的內容（例如先前誤放的備註）也清掉
+    if (el && !(k in o) && el.value === auto[k]) { el.value = ''; delete auto[k]; } });
 }
 $('btnReparse').onclick = () => { autofill(true); setStatus('已重新解析並填入欄位。'); scrollTo(0, 0); };
 
@@ -557,7 +561,12 @@ function parse(text) {
   lines.forEach((l, i) => {
     const t = l.replace(/\s/g, ''); let m;
     if ((m = t.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/))) { const a = m[0].toLowerCase(), b = (o.email || '').toLowerCase();   // 正反面重複印的同一個 Email 不算「另一個」
-      if (!o.email) o.email = m[0]; else if (!(a.includes(b) || b.includes(a))) extra.push('Email ' + m[0]); used.add(i); return; }
+      // 底線常被讀掉（james_shue → jamesshue）：去掉符號後相同就視為同一個，保留有底線／符號較多的那個
+      const sq = s => s.replace(/[^a-z0-9@.]/g, ''), sc = s => (s.match(/[^a-z0-9@.]/gi) || []).length;
+      if (!o.email) o.email = m[0];
+      else if (sq(a) === sq(b) || a.includes(b) || b.includes(a)) { if (sc(m[0]) > sc(o.email)) o.email = m[0]; }
+      else extra.push('Email ' + m[0]);
+      used.add(i); return; }
     if ((m = t.match(/(?:https?:\/\/|www\.)\S+/i))) { set('url', m[0]); used.add(i); return; }
     if ((m = l.match(/\bline(?:\s*id)?\s*[:：]\s*(@?[\w.-]{3,})/i) || l.match(/\bline\s*id\s+(@?[\w.-]{3,})/i) || l.match(/賴\s*[:：]?\s*(@?[\w.-]{3,})/))) { set('line', m[1]); used.add(i); return; }
     if ((m = l.match(/(?:we\s?chat|微信)(?:\s*id)?\s*[:：]?\s*([\w-]{3,})/i))) { set('wechat', m[1]); used.add(i); return; }
@@ -616,9 +625,9 @@ function parse(text) {
     o.nameZh = zhNames.slice().sort((a, b) => rank(a) - rank(b))[0];
   }
   if (!o.nameEn && o.email) {                        // 名片只印一個英文字（例如 James）：用 Email 來「確認」，不拿 Email 當來源
-    const toks = o.email.split('@')[0].toLowerCase().split(/[._-]+/).filter(x => x.length >= 3);
-    each((l, p) => { const e = p.en; if (!e || p.zh) return false;
-      if (/^[A-Z][a-z]{2,11}$/.test(e) && toks.includes(e.toLowerCase())) { o.nameEn = e; return true; } return false; });
+    const local = o.email.split('@')[0].toLowerCase(), toks = local.split(/[._-]+/).filter(x => x.length >= 3), flat = local.replace(/[^a-z0-9]/g, '');
+    each((l, p) => { const e = p.en; if (!e || p.zh) return false; const w = e.toLowerCase();
+      if (/^[A-Z][a-z]{2,11}$/.test(e) && (toks.includes(w) || flat.startsWith(w))) { o.nameEn = e; return true; } return false; });   // 底線被讀掉時用開頭比對
   }
   if (!o.nameEn) each((l, p) => {                    // 找不到標準格式時，放寬：任何只含英文字母的 2～4 個字
     const e = p.en; if (!e || p.zh) return false;
