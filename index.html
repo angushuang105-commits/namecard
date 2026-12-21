@@ -26,6 +26,7 @@ button{font-family:inherit}
 .chip.on{background:#2563eb;color:#fff;border-color:#2563eb}
 .chip.add{border-style:dashed;color:#2563eb}
 .card{background:#fff;border-radius:12px;padding:12px;margin:8px 0;display:flex;gap:10px;box-shadow:0 1px 2px #0001}
+.ph{width:72px;height:48px;border-radius:6px;background:#dbeafe;color:#1d4ed8;font-size:22px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none}
 .card img{width:72px;height:48px;object-fit:cover;border-radius:6px;background:#eee;flex:none}
 .card .t{flex:1;min-width:0}
 .card b{font-size:16px}
@@ -81,14 +82,14 @@ h3{margin:14px 0 4px;font-size:15px;color:#374151}
 </head>
 <body>
 <header>
-  <h1 id="title">名片本 v4</h1>
-  <button id="btnBackup">備份／匯出</button>
+  <h1 id="title">名片本 v7</h1>
+  <button id="btnBackup">備份／設定</button>
 </header>
 <main>
   <section id="vList">
     <div id="bk" class="hide" style="background:#fef3c7;border-radius:10px;padding:10px;margin-bottom:8px;font-size:14px">
-      ⚠️ 名片只存在這支手機裡，已經超過 14 天沒備份了。
-      <button class="btn" id="bkNow" style="margin-top:6px;padding:9px">立即備份</button>
+      ⚠️ 名片只存在這支手機裡，已經超過 14 天沒備份了。換手機或刪除 App 前請先備份。
+      <button class="btn" id="bkNow" style="margin-top:6px;padding:9px">立即備份</button><button class="btn sec" id="bkNo" style="margin-top:6px;padding:9px">不再提醒</button>
     </div>
     <input id="q" type="search" placeholder="搜尋姓名、公司、電話…">
     <div class="chips" id="chips"></div>
@@ -199,7 +200,7 @@ function render() {
     (!q || FIELDS.map(k => c[k] || '').join(' ').toLowerCase().includes(q)));
   $('empty').classList.toggle('hide', cards.length > 0);
   $('list').innerHTML = rows.map(c => `<div class="card" data-id="${c.id}">
-    <img src="${c.img1 || ''}"><div class="t"><b>${esc(c.nameZh || c.nameEn) || '(未命名)'}</b> ${c.nameZh && c.nameEn ? `<small style="display:inline">${esc(c.nameEn)}</small>` : ''} <span class="tag">${esc(c.cat)}</span>
+    ${c.img1 ? `<img src="${c.img1}">` : `<div class="ph">${esc((c.nameZh || c.nameEn || c.org || "?")[0])}</div>`}<div class="t"><b>${esc(c.nameZh || c.nameEn) || '(未命名)'}</b> ${c.nameZh && c.nameEn ? `<small style="display:inline">${esc(c.nameEn)}</small>` : ''} <span class="tag">${esc(c.cat)}</span>
     <small>${esc([c.org, c.dept, c.titleZh || c.titleEn].filter(Boolean).join(' · '))}</small><small>${esc(c.mobile || c.tel)}</small></div></div>`).join('');
   checkBackup();
 }
@@ -210,7 +211,7 @@ $('list').onclick = e => { const c = e.target.closest('.card'); if (c) openEdit(
 /* ================= 編輯 ================= */
 function show(v) {
   $('vList').classList.toggle('hide', v !== 'list'); $('vEdit').classList.toggle('hide', v !== 'edit');
-  $('fab').classList.toggle('hide', v !== 'list'); $('title').textContent = v === 'list' ? '名片本 v4' : (isNew ? '新名片' : '名片資料'); scrollTo(0, 0);
+  $('fab').classList.toggle('hide', v !== 'list'); $('title').textContent = v === 'list' ? '名片本 v7' : (isNew ? '新名片' : '名片資料'); scrollTo(0, 0);
 }
 function openEdit(c) {
   isNew = !c;
@@ -226,7 +227,8 @@ const setStatus = t => $('status').textContent = t;
 
 $('fab').onclick = () => { openEdit(null); startCam(1); };
 $('btnCancel').onclick = () => show('list');
-$('btnSave').onclick = async () => { collect(); await DB.put(editing); await refresh(); show('list'); };
+const keepImg = () => localStorage.getItem('keepImg') === '1';
+$('btnSave').onclick = async () => { collect(); if (!keepImg()) { editing.img1 = ''; editing.img2 = ''; } await DB.put(editing); await refresh(); show('list'); };
 $('btnDel').onclick = async () => { if (confirm('確定刪除這張名片？')) { await DB.del(editing.id); await refresh(); show('list'); } };
 $('btnContact').onclick = () => { collect(); exportVcf([editing], editing.nameZh || editing.nameEn || 'contact'); };
 
@@ -481,8 +483,15 @@ async function paddleOcr(P, canvas) {
   const rows = []; res.forEach(r => { const row = rows.find(w => Math.abs(w[0].cy - r.cy) < w[0].h * 0.5); if (row) row.push(r); else rows.push([r]); });
   return rows.map(r => r.sort((p, q) => p.cx - q.cx).map(x => x.text).join('\n')).join('\n');
 }
+let s2tP = null;                                            // 簡體 → 繁體（辨識模型常把「業」讀成「业」）
+async function toTraditional(text) {
+  try {
+    if (!s2tP) s2tP = loadScript('https://cdn.jsdelivr.net/npm/opencc-js@1.0.5/dist/umd/cn2t.js').then(() => OpenCC.Converter({from: 'cn', to: 'tw'}));
+    return (await s2tP)(text);
+  } catch (e) { s2tP = null; return text; }
+}
 async function ocr(canvas) {
-  try { return await paddleOcr(await getPaddle(), canvas); }
+  try { return await toTraditional(await paddleOcr(await getPaddle(), canvas)); }
   catch (e) { console.warn(e); setStatus('進階辨識無法使用（' + e.message + '），改用基本辨識…'); return tesseractOcr(canvas); }
 }
 async function tesseractOcr(canvas) {
@@ -513,7 +522,7 @@ function splitScript(l) {          // 同一行中英混合時分開
 }
 function parse(text) {
   const lines = text.normalize('NFKC').split('\n').map(l => l.trim()).filter(l => l.length > 1);
-  const o = {}, extra = [], used = new Set(); let lastAddr = -9;
+  const o = {}, extra = [], used = new Set(); const addrParts = [];
   const set = (k, v) => { if (v && !o[k]) o[k] = v; };
   const numRe = /(\+?\d[\d\s().\-]{6,}\d)(?:\s*(?:#|ext\.?|x|分機)\s*(\d{1,6}))?/gi;
 
@@ -539,7 +548,7 @@ function parse(text) {
       hit = true;
     }
     if (hit) { used.add(i); return; }
-    if (ADDR_ZH.test(l) && CJK.test(l)) { const z = splitScript(l).zh || l; if (!o.addr) o.addr = z; else if (lastAddr === i - 1) o.addr += z; lastAddr = i; used.add(i); return; }
+    if (ADDR_ZH.test(l) && CJK.test(l) && !KW_ORG_ZH.test(l)) { if (addrParts.length < 3) addrParts.push((splitScript(l).zh || l).replace(/^\d{3,6}\s*/, "")); used.add(i); return; }
     if (!CJK.test(l) && ADDR_EN.test(l) && /\d/.test(l)) { set('addrEn', l); used.add(i); return; }
   });
 
@@ -560,7 +569,8 @@ function parse(text) {
     if (/^[㐀-鿿]{2,4}$/.test(z) && !o.nameZh) { o.nameZh = z; ok = true; }
     if (p.en && NAME_EN.test(p.en) && !KW_ORG_EN.test(p.en) && !KW_TITLE_EN.test(p.en) && !o.nameEn) { o.nameEn = p.en; ok = true; }
     return ok; });
-  if (extra.length) o.note = extra.join('\n');
+  if (addrParts.length) o.addr = addrParts.join("");
+  if (extra.length) o.note = extra.join("\n");
   return o;
 }
 
@@ -635,18 +645,35 @@ async function doBackup() {
   if (ok) { localStorage.setItem('lastBackup', Date.now()); checkBackup(); }
 }
 function checkBackup() {
-  const last = +localStorage.getItem('lastBackup') || 0;
-  $('bk').classList.toggle('hide', !(cards.length > 0 && Date.now() - last > 14 * 864e5));
+  if (localStorage.getItem("noBk") === "1") { $("bk").classList.add("hide"); return; }
+  if (cards.length && !localStorage.getItem('bkBase')) localStorage.setItem('bkBase', Date.now());   // 從第一張名片開始算 14 天
+  const ref = Math.max(+localStorage.getItem('lastBackup') || 0, +localStorage.getItem('bkBase') || 0);
+  $('bk').classList.toggle('hide', !(cards.length > 0 && Date.now() - ref > 14 * 864e5));
 }
 $('bkNow').onclick = doBackup;
-$('btnBackup').onclick = () => openModal(`<h3>備份／匯出</h3>
+$("bkNo").onclick = () => { localStorage.setItem("noBk", "1"); checkBackup(); };
+$('btnBackup').onclick = () => {
+  openModal(`<h3>備份／設定</h3>
+  <label style="display:flex;gap:10px;align-items:flex-start;margin:6px 0 2px;font-size:15px;color:#111">
+    <input type="checkbox" id="keepImgCk" style="width:22px;height:22px;flex:none" ${keepImg() ? 'checked' : ''}>
+    <span>儲存名片照片<br><small style="color:#666">預設不存。辨識完只留文字，不佔空間。打開的話，每張約多佔 0.2～0.5MB。</small></span>
+  </label>
+  <div id="usage" style="font-size:13px;color:#666;margin:6px 0">計算已用空間中…</div>
+  <button class="btn sec" id="mDelImg">刪除所有已存的名片照片（文字資料保留）</button>
+  <h3 style="margin-top:18px">備份／匯出</h3>
   <button class="btn" id="mBackup">備份全部名片（存到「檔案」）</button>
   <button class="btn sec" id="mImport">從備份檔匯入</button>
   <button class="btn sec" id="mVcf">把目前「${esc(filter)}」的名片匯出成聯絡人檔 (.vcf)</button>
   <button class="btn sec" id="mClose2">關閉</button>`);
+  const n = cards.filter(c => c.img1 || c.img2).length;
+  navigator.storage && navigator.storage.estimate && navigator.storage.estimate().then(e => {
+    const u = $('usage'); if (u) u.textContent = `名片本目前約佔 ${(e.usage / 1048576).toFixed(1)} MB（含辨識模型快取）；有照片的名片：${n} 張。`; });
+};
+document.addEventListener('change', e => { if (e.target.id === 'keepImgCk') localStorage.setItem('keepImg', e.target.checked ? '1' : '0'); });
 document.addEventListener('click', async e => {
   const id = e.target.id;
   if (id === 'mBackup') { closeModal(); doBackup(); }
+  if (id === 'mDelImg') { if (!confirm('刪除所有名片的照片？姓名、電話等文字資料會保留。')) return; for (const c of cards) if (c.img1 || c.img2) { c.img1 = ''; c.img2 = ''; await DB.put(c); } await refresh(); closeModal(); alert('已刪除照片'); }
   if (id === 'mImport') { closeModal(); $('impIn').click(); }
   if (id === 'mVcf') { closeModal(); const l = cards.filter(c => filter === '全部' || c.cat === filter); if (l.length) exportVcf(l, '名片_' + filter); }
   if (id === 'mClose2') closeModal();
