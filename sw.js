@@ -1,5 +1,5 @@
 // 離線快取：第一次連網載入後（含 OCR 引擎與中文語言資料），沒網路也能用
-const CACHE = 'namecard-v1';
+const CACHE = 'namecard-v2';
 const CORE = ['./', './index.html', './manifest.json', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
